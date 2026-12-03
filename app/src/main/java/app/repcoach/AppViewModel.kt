@@ -14,6 +14,7 @@ import app.repcoach.core.HevyCsv
 import app.repcoach.core.PlanReview
 import app.repcoach.core.Planner
 import app.repcoach.core.Programme
+import app.repcoach.core.SwapReason
 import app.repcoach.core.Progression
 import app.repcoach.core.Recovery
 import app.repcoach.core.SavedPlan
@@ -140,6 +141,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val p = Programme.design(Progression(_state.value.workouts), _state.value.programme)
         store.programme = p
         _state.update { it.copy(programme = p, message = "New block started. Main lifts stay; supporting lifts have changed.") }
+    }
+
+    /** Swaps one exercise on Full Body A or B for good; the swap carries into later blocks. */
+    fun swapExercise(day: String, from: String, to: String, reason: SwapReason) {
+        val current = _state.value.programme ?: return
+        val p = current.swap(day, from, to, reason)
+        if (p == current) return
+        store.programme = p
+        _state.update { it.copy(programme = p, message = "Swapped $from for ${to.trim()} on Full Body $day.") }
+    }
+
+    /** Puts the original exercise back. */
+    fun undoSwap(day: String, name: String) {
+        val current = _state.value.programme ?: return
+        val original = current.swapFor(day, name)?.from ?: return
+        val p = current.undoSwap(day, name)
+        store.programme = p
+        _state.update { it.copy(programme = p, message = "$original is back on Full Body $day.") }
     }
 
     // ---- Hevy ----

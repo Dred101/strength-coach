@@ -52,7 +52,9 @@ class Planner(private val progression: Progression, programme: Programme? = null
             else -> fresh + varietySlots(exclude = tired + fresh.map { it.muscle }).take(base.size - fresh.size)
         }
         if (restDay) energy = energy.coerceAtMost(4)
-        val avoid = lastSession + programme.allNames
+        // Lifts the lifter swapped out for grip or their lower back stay out of mixed sessions too.
+        val limited = (progression.exerciseNames() + Exercises.starterLibrary).filter { Swaps.clashes(it, programme.limits) }
+        val avoid = lastSession + programme.allNames + programme.avoided + limited
         val picks = slots.mapNotNull { slot -> pick(slot, used, avoid = avoid) }
             .onEach { used += it }
             .toMutableList()
@@ -60,7 +62,7 @@ class Planner(private val progression: Progression, programme: Programme? = null
         // Add a supporting lift for the first plateaued compound that isn't already covered.
         val stalledCompounds = progression.plateaus().filter { Exercises.info(it.exercise).kind == Kind.COMPOUND }
         val stalled = stalledCompounds.firstOrNull()?.takeUnless { restDay }
-        if (stalled != null) supportFor(stalled.exercise).firstOrNull { it !in used && Exercises.info(it).primary !in tired }
+        if (stalled != null) supportFor(stalled.exercise).firstOrNull { it !in used && it !in programme.avoided && !Swaps.clashes(it, programme.limits) && Exercises.info(it).primary !in tired }
             ?.let { picks.add(2.coerceAtMost(picks.size), it) }
 
         // Fit the time available at the pace this lifter actually trains, learned from past sessions.
