@@ -32,7 +32,7 @@ class ClaudeCoach(
         val planner = Planner(progression, programme)
         val draft = planner.plan(checkIn, recovery)
         val energy = planner.adjustedEnergy(checkIn.energy, recovery)
-        val context = CoachContext.build(progression, checkIn, recovery, draft, equipmentNotes)
+        val context = CoachContext.build(progression, checkIn, recovery, draft, equipmentNotes, planner.programme)
 
         val reply = try {
             // Haiku has no server-side refusal fallback, so only ask for one on Sonnet and Opus.
@@ -259,6 +259,10 @@ class ClaudeCoach(
               load today: the muscle it tops up, what changed since last time, or the stalled lift it supports.
               The summary is two sentences at most, saying what today is and why.
             - Order the session with the most demanding compound lifts first.
+            - Respect "Lifter's swaps and limits" in the briefing when it's there: never bring back an exercise
+              they swapped out, and follow the lower-back and grip guidance when choosing or changing exercises.
+              If they mention back discomfort that lingers, spreads or comes with pain, numbness or tingling,
+              suggest getting it checked by a physio or GP.
 
             Evidence to plan by (sources in the app's docs/RESEARCH.md; don't cite them to the lifter):
             - Weekly volume matters most for growth: aim for at least 10 hard sets per muscle per week,
@@ -299,6 +303,10 @@ class ClaudeCoach(
               being defensive.
             - The lifter logs every workout in Hevy, not in this app; the app reads their Hevy history.
               Never ask them to log anything here.
+            - Respect "Lifter's swaps and limits" in the briefing when it's there: never bring back an exercise
+              they swapped out, and follow the lower-back and grip guidance when choosing or changing exercises.
+              If they mention back discomfort that lingers, spreads or comes with pain, numbness or tingling,
+              suggest getting it checked by a physio or GP.
             - Never give medical advice beyond suggesting they stop and see a professional if something hurts.
             - Use kilograms. No headings, no tables.
         """.trimIndent()
@@ -313,7 +321,8 @@ class ClaudeCoach(
 
             Answer questions about training, their programme, their progress and what to do next.
             When they ask what to change, give a concrete answer (exercise, sets, reps, kg) grounded
-            in their history. To get a full workout recommended, they tap Plan a session.
+            in their history. To get a full workout recommended, they tap Plan a session. To swap an
+            exercise in Full Body A or B for good, they tap Swap next to it on the Programme tab.
 
         """.trimIndent() + "\n" + COACHING_STYLE
 
@@ -355,7 +364,7 @@ data class PlanChatReply(val answer: String, val revised: SessionPlan?)
 object CoachContext {
     private val day = DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK)
 
-    fun build(p: Progression, checkIn: CheckIn, recovery: Recovery?, draft: SessionPlan, equipmentNotes: String): String = buildString {
+    fun build(p: Progression, checkIn: CheckIn, recovery: Recovery?, draft: SessionPlan, equipmentNotes: String, programme: Programme? = null): String = buildString {
         val zone = ZoneId.systemDefault()
         fun date(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone).format(day)
 
@@ -372,6 +381,7 @@ object CoachContext {
             ).joinToString(", ").ifEmpty { "no data" })
         }
         if (equipmentNotes.isNotBlank()) appendLine("Notes from the lifter: $equipmentNotes")
+        programme?.let { append(limitsText(it)) }
 
         append(history(p))
 
@@ -451,5 +461,22 @@ object CoachContext {
         programme.days.forEach { d ->
             appendLine("${d.title}: " + d.exercises.joinToString("; ") { "${it.name} ${it.sets} sets${if (it.anchor) " (anchor)" else ""}" })
         }
+        append(limitsText(programme))
+    }
+
+    /** The lifter's swaps and the limits behind them, so every suggestion respects them. */
+    fun limitsText(programme: Programme): String = buildString {
+        if (programme.swaps.isEmpty()) return@buildString
+        appendLine("## Lifter's swaps and limits")
+        programme.swaps.forEach { appendLine("- Full Body ${it.day}: ${it.from} swapped for ${it.to} (${it.reason.label.lowercase()}).") }
+        if (SwapReason.LOWER_BACK in programme.limits) appendLine(
+            "Lower back: heavy hinges and squats give the lifter lower-back warmth. Don't suggest barbell squats, deadlifts, " +
+                "Romanian deadlifts, good mornings or bent-over rows. Prefer back-supported or hip-loaded options: leg press, hack squat, " +
+                "belt squat, split squats, hip thrusts, leg curls, glute ham raises, chest-supported rows.",
+        )
+        if (SwapReason.GRIP in programme.limits) appendLine(
+            "Grip: grip gives out before the target muscles on heavy pulls. Suggest lifting straps for deadlift-type lifts and heavy rows, " +
+                "or options that don't hang the weight from the hands.",
+        )
     }
 }

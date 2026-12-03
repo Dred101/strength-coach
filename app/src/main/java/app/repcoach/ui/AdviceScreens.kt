@@ -1,7 +1,11 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package app.repcoach.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,6 +49,7 @@ import java.util.Locale
 fun ProgrammeScreen(state: UiState, vm: AppViewModel) {
     val p = remember(state.workouts) { Progression(state.workouts) }
     var historyFor by remember { mutableStateOf<String?>(null) }
+    var swapping by remember { mutableStateOf<Pair<String, String>?>(null) }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -97,6 +102,13 @@ fun ProgrammeScreen(state: UiState, vm: AppViewModel) {
                                 (if (e.anchor) "Main lift: fixed for the block. " else "Supporting lift: changes each block. ") + info.repReason + ".",
                                 style = MaterialTheme.typography.bodySmall,
                             )
+                            programme.swapFor(day.key, e.name)?.let { sw ->
+                                Text(
+                                    "Swapped in for ${sw.from} (${sw.reason.label.lowercase()}).",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
                             trend?.let { t ->
                                 Text(
                                     "Best estimated 1RM ${t.bestRecentE1rm.toInt()} kg" +
@@ -106,9 +118,13 @@ fun ProgrammeScreen(state: UiState, vm: AppViewModel) {
                                     color = if (t.plateau) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            Row {
+                            FlowRow {
                                 TextButton(onClick = { vm.startQuestion(COACH_CHAT, "Why is ${e.name} in ${day.title.substringBefore(":")}? ") }) { Text("Ask") }
                                 TextButton(onClick = { historyFor = e.name }) { Text("History") }
+                                TextButton(onClick = { swapping = day.key to e.name }) { Text("Swap") }
+                                if (programme.swapFor(day.key, e.name) != null) {
+                                    TextButton(onClick = { vm.undoSwap(day.key, e.name) }) { Text("Undo swap") }
+                                }
                             }
                         }
                     }
@@ -117,7 +133,18 @@ fun ProgrammeScreen(state: UiState, vm: AppViewModel) {
         }
         OutlinedButton(onClick = { vm.startQuestion(COACH_CHAT, "Talk me through my programme: ") }, Modifier.fillMaxWidth()) { Text("Ask the coach about the programme") }
         OutlinedButton(onClick = { vm.newBlock() }, Modifier.fillMaxWidth()) { Text("Start a new block") }
-        Text("Keeps the main lifts and moves the supporting lifts on to another variation you know.", style = MaterialTheme.typography.bodySmall)
+        Text("Keeps the main lifts and any swaps you've made, and moves the supporting lifts on to another variation you know.", style = MaterialTheme.typography.bodySmall)
+    }
+    swapping?.let { (dayKey, name) ->
+        val day = state.programme?.day(dayKey)
+        if (day != null) SwapDialog(
+            exercise = name,
+            dayTitle = day.title,
+            history = p.exerciseNames(),
+            inDay = day.exercises.map { it.name }.toSet(),
+            onSwap = { to, reason -> vm.swapExercise(dayKey, name, to, reason); swapping = null },
+            onDismiss = { swapping = null },
+        )
     }
     historyFor?.let { ExerciseHistoryDialog(it, state.workouts, onDismiss = { historyFor = null }) }
 }

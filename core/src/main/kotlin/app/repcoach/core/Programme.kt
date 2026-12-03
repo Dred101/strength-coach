@@ -18,6 +18,8 @@ data class Programme(
     val block: Int = 1,
     /** Layout version, so a programme saved by an older build can be brought up to date. */
     val version: Int = 1,
+    /** Exercises the lifter swapped for alternatives. They carry over into new blocks. */
+    val swaps: List<Swap> = emptyList(),
 ) {
     /** Brings a programme saved by an older build up to the current layout without changing its lifts. */
     fun upgraded(): Programme {
@@ -37,6 +39,36 @@ data class Programme(
     val allNames: Set<String> get() = days.flatMap { d -> d.exercises.map { it.name } }.toSet()
 
     fun day(key: String): ProgrammeDay? = days.firstOrNull { it.key == key }
+
+    /** Grip or lower-back limits the lifter has flagged by swapping lifts out. */
+    val limits: Set<SwapReason> get() = swaps.map { it.reason }.filter { it != SwapReason.VARIETY }.toSet()
+
+    /** Lifts swapped out because of grip or the lower back: kept out of mixed sessions too. */
+    val avoided: Set<String> get() = swaps.filter { it.reason != SwapReason.VARIETY }.map { it.from }.toSet()
+
+    /** The swap that put [name] on [day], if it was swapped in. */
+    fun swapFor(day: String, name: String): Swap? = swaps.firstOrNull { it.day == day && it.to == name }
+
+    /**
+     * Replaces [from] with [to] on [day], keeping its sets and its place, and whether it's a main lift.
+     * Swapping an exercise that was itself swapped in still remembers the original.
+     */
+    fun swap(day: String, from: String, to: String, reason: SwapReason): Programme {
+        val name = to.trim()
+        val d = day(day) ?: return this
+        if (name.isEmpty() || name == from || d.exercises.none { it.name == from }) return this
+        val original = swapFor(day, from)?.from ?: from
+        val others = swaps.filterNot { it.day == day && it.to == from }
+        val newSwaps = if (name == original) others else others + Swap(day, original, name, reason)
+        val newDays = days.map { x -> if (x.key != day) x else x.copy(exercises = x.exercises.map { e -> if (e.name == from) e.copy(name = name) else e }) }
+        return copy(days = newDays, swaps = newSwaps)
+    }
+
+    /** Puts the original exercise back in place of [name] on [day]. */
+    fun undoSwap(day: String, name: String): Programme {
+        val s = swapFor(day, name) ?: return this
+        return swap(day, name, s.from, s.reason)
+    }
 
     /** Weeks since the block started, counting from 1. */
     fun week(now: Long): Int = ((now - startMillis) / WEEK).toInt() + 1
@@ -79,11 +111,12 @@ data class Programme(
          */
         fun design(p: Progression, previous: Programme? = null): Programme {
             val known = p.exerciseNames().toSet()
+            val avoided = previous?.avoided.orEmpty()
             val block = (previous?.block ?: 0) + 1
             val days = templates.map { (key, focus, slots) ->
                 val used = mutableSetOf<String>()
                 val exercises = slots.mapNotNull { slot ->
-                    val familiar = slot.options.filter { it in known && it !in used }
+                    val familiar = slot.options.filter { it in known && it !in used && (slot.anchor || it !in avoided) }
                     val prior = previous?.day(key)?.exercises?.firstOrNull { it.name in slot.options }?.name
                     val name = when {
                         slot.anchor && prior != null -> prior
@@ -95,7 +128,8 @@ data class Programme(
                 }
                 ProgrammeDay(key, "Full Body $key: $focus", exercises)
             }
-            return Programme(days, p.now, block, VERSION)
+            // Swaps carry over: the lifter swapped those lifts out for a reason, so a new block keeps them out.
+            return (previous?.swaps.orEmpty()).fold(Programme(days, p.now, block, VERSION)) { prog, s -> prog.swap(s.day, s.from, s.to, s.reason) }
         }
     }
 }

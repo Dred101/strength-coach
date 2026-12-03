@@ -70,6 +70,10 @@ object Exercises {
 
     // Order matters: the first rule whose keywords all appear in the name wins.
     private val rules = listOf(
+        Rule(listOf("glute ham"), Muscle.HAMSTRINGS, setOf(Muscle.GLUTES), Kind.ACCESSORY),
+        Rule(listOf("back extension"), Muscle.HAMSTRINGS, setOf(Muscle.GLUTES, Muscle.BACK), Kind.ACCESSORY),
+        Rule(listOf("hyperextension"), Muscle.HAMSTRINGS, setOf(Muscle.GLUTES, Muscle.BACK), Kind.ACCESSORY),
+        Rule(listOf("pull through"), Muscle.GLUTES, setOf(Muscle.HAMSTRINGS), Kind.ACCESSORY),
         Rule(listOf("romanian"), Muscle.HAMSTRINGS, setOf(Muscle.GLUTES, Muscle.BACK), Kind.COMPOUND),
         Rule(listOf("deadlift"), Muscle.BACK, setOf(Muscle.HAMSTRINGS, Muscle.GLUTES), Kind.COMPOUND),
         Rule(listOf("hip thrust"), Muscle.GLUTES, setOf(Muscle.HAMSTRINGS), Kind.ACCESSORY),
@@ -82,6 +86,8 @@ object Exercises {
         Rule(listOf("lunge"), Muscle.QUADS, setOf(Muscle.GLUTES), Kind.ACCESSORY),
         Rule(listOf("split squat"), Muscle.QUADS, setOf(Muscle.GLUTES), Kind.ACCESSORY),
         Rule(listOf("hack squat"), Muscle.QUADS, setOf(Muscle.GLUTES), Kind.ACCESSORY),
+        Rule(listOf("goblet"), Muscle.QUADS, setOf(Muscle.GLUTES), Kind.ACCESSORY),
+        Rule(listOf("belt squat"), Muscle.QUADS, setOf(Muscle.GLUTES), Kind.ACCESSORY),
         Rule(listOf("squat"), Muscle.QUADS, setOf(Muscle.GLUTES, Muscle.CORE), Kind.COMPOUND),
         Rule(listOf("calf"), Muscle.CALVES, emptySet(), Kind.ISOLATION),
         Rule(listOf("close grip", "bench"), Muscle.TRICEPS, setOf(Muscle.CHEST), Kind.ACCESSORY),
