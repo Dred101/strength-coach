@@ -103,10 +103,20 @@ class ClaudeCoach(
         return PlanChatReply(reply.answer, current.copy(summary = "$summary About $minutes minutes at your usual pace.", exercises = exercises, estimatedMinutes = minutes))
     }
 
-    private fun converse(briefing: String, turns: List<ChatTurn>, prompt: String, schema: JsonOutputFormat.Schema?, maxTokens: Long): Message {
+    /**
+     * A critical review of one logged workout from [briefing] (see [WorkoutReview.briefing]): gaps
+     * first, then what worked, then three steps for next time, weighing the lifter's reasons.
+     */
+    fun critique(briefing: String, reasonsKey: String, now: Long = System.currentTimeMillis()): Critique {
+        val turns = listOf(ChatTurn(fromLifter = true, text = "Review this workout."))
+        val reply = json.decodeFromString(CritiqueJson.serializer(), textOf(converse(briefing, turns, REVIEW_PROMPT, critiqueSchema(), 8000L, OutputConfig.Effort.MEDIUM)))
+        return Critique(reply.verdict, reply.gaps, reply.strengths, reply.nextSteps.take(3), reply.reasonsTaken, "claude", now, reasonsKey)
+    }
+
+    private fun converse(briefing: String, turns: List<ChatTurn>, prompt: String, schema: JsonOutputFormat.Schema?, maxTokens: Long, effort: OutputConfig.Effort = OutputConfig.Effort.LOW): Message {
         require(turns.isNotEmpty() && turns.first().fromLifter)
         fun build(withFallbacks: Boolean): MessageCreateParams {
-            val output = OutputConfig.builder().effort(OutputConfig.Effort.LOW)
+            val output = OutputConfig.builder().effort(effort)
             schema?.let { output.format(JsonOutputFormat.builder().schema(it).build()) }
             val builder = MessageCreateParams.builder()
                 .model(model)
@@ -169,6 +179,9 @@ class ClaudeCoach(
     private data class PlanChatJson(val answer: String, val changed: Boolean = false, val summary: String = "", val exercises: List<PlannedExercise> = emptyList())
 
     @Serializable
+    private data class CritiqueJson(val verdict: String, val gaps: List<String>, val strengths: List<String>, val nextSteps: List<String>, val reasonsTaken: String = "")
+
+    @Serializable
     private data class ClaudePlan(val title: String, val summary: String, val exercises: List<PlannedExercise>)
 
     companion object {
@@ -211,6 +224,22 @@ class ClaudeCoach(
                 "exercises" to mapOf("type" to "array", "items" to exerciseSchema),
             )))
             .build()
+
+        private fun critiqueSchema(): JsonOutputFormat.Schema {
+            val strings = mapOf("type" to "array", "items" to mapOf("type" to "string"))
+            return JsonOutputFormat.Schema.builder()
+                .putAdditionalProperty("type", JsonValue.from("object"))
+                .putAdditionalProperty("additionalProperties", JsonValue.from(false))
+                .putAdditionalProperty("required", JsonValue.from(listOf("verdict", "gaps", "strengths", "nextSteps", "reasonsTaken")))
+                .putAdditionalProperty("properties", JsonValue.from(mapOf(
+                    "verdict" to mapOf("type" to "string"),
+                    "gaps" to strings,
+                    "strengths" to strings,
+                    "nextSteps" to strings,
+                    "reasonsTaken" to mapOf("type" to "string"),
+                )))
+                .build()
+        }
 
         private fun planSchema(): JsonOutputFormat.Schema {
             val exercise = exerciseSchema
@@ -325,6 +354,46 @@ class ClaudeCoach(
             exercise in Full Body A or B for good, they tap Swap next to it on the Programme tab.
 
         """.trimIndent() + "\n" + COACHING_STYLE
+
+        /** The critical review of one logged workout. Replies are JSON, see critiqueSchema. */
+        val REVIEW_PROMPT = """
+            You are the lifter's strength coach giving a critical review of one workout they logged in Hevy.
+            The briefing gives the workout set by set, what it is judged against (the workout the app
+            recommended, or Full Body A or B as the programme prescribed it, or the app's target for each
+            exercise), what the app's rules found, the lifter's own reasons, each lift's recent history and
+            trend, their programme and limits, and the research behind the rules.
+
+            The lifter wants blunt, specific critique, not praise. No "great job", no filler, no softening.
+            Every point names the exercise and the numbers (kg, reps, sets, dates, % change) from the briefing.
+
+            Reply as JSON:
+            - verdict: one or two sentences on how the session measured up against the plan, their trend
+              and the rules. Say plainly if it was a wasted opportunity, a step back, or a good session.
+            - gaps: the problems, most costly first, up to six. Each one says what happened, why it matters
+              (progress lost, recovery cost, volume missed, a rule broken and the research behind it by
+              author and year), in one or two sentences. Include problems the rules missed if you see them,
+              like poor exercise order, junk volume, or a stalled lift being trained the same way again.
+            - strengths: what genuinely worked and why it matters for progress, up to four. Leave it empty
+              rather than inventing praise.
+            - nextSteps: exactly three concrete steps for the next session or week, in order: exercise, sets,
+              reps and kg where it applies, using the double-progression rule (weight up 2.5 kg once every
+              set reaches the top of the rep range).
+            - reasonsTaken: how the lifter's reasons changed your judgement. A good reason (pain, a grip or
+              lower-back limit they've swapped for, kit unavailable, a planned easy day, short on time)
+              turns a gap into a sensible call: say so and drop or soften that gap. A weak reason (felt lazy,
+              didn't fancy it, chasing a number) doesn't: say why it still costs them. If a reason points to
+              a pattern (the same limit again and again), say what to change in the programme. If they gave
+              no reasons, say which gaps you'd want explained. Empty only if there is nothing to say.
+
+            Rules:
+            - Respect "Lifter's swaps and limits": never recommend an exercise they swapped out, and follow
+              the lower-back and grip guidance. If they mention pain, or back discomfort that lingers,
+              spreads or comes with numbness or tingling, tell them to get it checked by a physio or GP,
+              and don't criticise them for backing off.
+            - Don't invent numbers, studies or history that aren't in the briefing. Say when a point is
+              coaching practice rather than research.
+            - Use kilograms. Plain sentences, no headings or markdown.
+        """.trimIndent()
 
         /** The chat attached to one recommended workout. Replies are JSON, see planChatSchema. */
         val PLAN_CHAT_PROMPT = """

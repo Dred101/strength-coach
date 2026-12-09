@@ -34,6 +34,9 @@ upload `RepCoach.aab` from the same release to a Google Play internal test track
 - **A recommended workout:** each exercise with its reason, **Why?** for the facts and research behind it,
   **How it went** (the plan next to what you logged in Hevy), and a chat with the coach about that workout.
   Ask for a change (a swap, less time, a sore joint) and the coach updates the workout.
+- **Workout review:** a blunt review of your last workout (from the Today tab, a workout's How it went,
+  or History). Say why you did what you did, overall or per exercise, and the review weighs it: a good
+  reason turns a gap into a sensible call, a weak one doesn't. Edit the reasons and run it again.
 - **Programme:** your 8-week block, Full Body A and B, why each lift is there and its next target.
 - **Coach:** a general chat about your training, programme and progress.
 
@@ -55,11 +58,15 @@ upload `RepCoach.aab` from the same release to a Google Play internal test track
     `ClaudeCoach.ask` answers the general coach chat from `CoachContext.overview`.
   - `PlanReview` pairs each recommended workout with the Hevy workout that carried it out and compares
     them exercise by exercise.
+  - `WorkoutReview` judges any logged workout against the recommendation it carried out (or Full Body
+    A/B as the programme prescribed it, or each exercise's target), its lifts' last sessions and trend,
+    recovery and weekly volume. `ClaudeCoach.critique` turns those checks plus the lifter's reasons into
+    gaps, what worked and three next steps; without a key the rules write the review.
   - `ClaudeCoach` sends Claude a summary of all of that plus the rules engine's draft, and asks for the
     session as structured JSON. The engine's weights override Claude's for any exercise with history.
 - `app/` is the Jetpack Compose app: check-in, recommended workouts with their chats, programme, coach
   chat, history, progress charts and settings. Data is stored on the phone in `workouts.json`,
-  `plans.json` and `coach-chat.json`.
+  `plans.json`, `coach-chat.json` and `workout-notes.json` (reasons and reviews).
 
 ## Building
 

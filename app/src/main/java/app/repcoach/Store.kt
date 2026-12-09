@@ -6,6 +6,7 @@ import app.repcoach.core.ClaudeCoach
 import app.repcoach.core.Programme
 import app.repcoach.core.SavedPlan
 import app.repcoach.core.Workout
+import app.repcoach.core.WorkoutNotes
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -17,6 +18,8 @@ data class Backup(
     val workouts: List<Workout> = emptyList(),
     val plans: List<SavedPlan> = emptyList(),
     val coachChat: List<ChatTurn> = emptyList(),
+    /** Reasons given for logged workouts, and their reviews. */
+    val workoutNotes: List<WorkoutNotes> = emptyList(),
 )
 
 data class Settings(
@@ -33,11 +36,13 @@ class Store(context: Context) {
     private val workoutsFile = File(dir, "workouts.json")
     private val plansFile = File(dir, "plans.json")
     private val chatFile = File(dir, "coach-chat.json")
+    private val notesFile = File(dir, "workout-notes.json")
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val listSerializer = ListSerializer(Workout.serializer())
     private val plansSerializer = ListSerializer(SavedPlan.serializer())
     private val chatSerializer = ListSerializer(ChatTurn.serializer())
+    private val notesSerializer = ListSerializer(WorkoutNotes.serializer())
 
     init {
         // Workouts being logged in the app, from before logging moved to Hevy.
@@ -58,6 +63,11 @@ class Store(context: Context) {
         if (chatFile.exists()) runCatching { json.decodeFromString(chatSerializer, chatFile.readText()) }.getOrDefault(emptyList()) else emptyList()
 
     fun saveCoachChat(turns: List<ChatTurn>) = writeAtomically(chatFile, json.encodeToString(chatSerializer, turns))
+
+    fun loadWorkoutNotes(): List<WorkoutNotes> =
+        if (notesFile.exists()) runCatching { json.decodeFromString(notesSerializer, notesFile.readText()) }.getOrDefault(emptyList()) else emptyList()
+
+    fun saveWorkoutNotes(notes: List<WorkoutNotes>) = writeAtomically(notesFile, json.encodeToString(notesSerializer, notes))
 
     fun exportJson(backup: Backup): String = json.encodeToString(Backup.serializer(), backup)
 

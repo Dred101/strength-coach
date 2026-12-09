@@ -68,7 +68,10 @@ fun HistoryScreen(state: UiState, vm: AppViewModel) {
                                 "${Progression.fmt(s.weightKg)}×${s.reps}" + if (s.type == SetType.WARMUP) "w" else ""
                             }, style = MaterialTheme.typography.bodySmall)
                         }
-                        TextButton(onClick = { confirmDelete = w.id }) { Text("Delete workout") }
+                        Row {
+                            TextButton(onClick = { vm.openReview(w.id) }) { Text(if (state.notesFor(w.id)?.review != null) "Open review" else "Review") }
+                            TextButton(onClick = { confirmDelete = w.id }) { Text("Delete workout") }
+                        }
                     }
                 }
             }

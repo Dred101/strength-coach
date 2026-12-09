@@ -123,6 +123,24 @@ fun HomeScreen(state: UiState, vm: AppViewModel) {
                 }
             }
         }
+        last?.let { w ->
+            val notes = state.notesFor(w.id)
+            Card(Modifier.fillMaxWidth().clickable { vm.openReview(w.id) }) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Review your last workout", style = MaterialTheme.typography.titleMedium)
+                    Text("${w.title}, ${formatDate(w.startMillis)}", style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        when {
+                            notes?.review == null -> "Not reviewed yet. Say why you did what you did, then get a blunt review against the plan, your progress and the research."
+                            notes.reviewIsStale -> "Your reasons changed since the review: run it again."
+                            else -> notes.review?.verdict ?: ""
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (notes?.review == null || notes.reviewIsStale) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
         Button(onClick = { vm.go(Screen.CHECK_IN) }, Modifier.fillMaxWidth().height(56.dp)) { Text("Plan a session") }
         OutlinedButton(onClick = { vm.go(Screen.COACH) }, Modifier.fillMaxWidth()) { Text("Ask the coach") }
         if (state.plans.isNotEmpty()) {
@@ -266,6 +284,9 @@ fun PlanScreen(state: UiState, vm: AppViewModel) {
                                     Text("Planned ${c.planText}. Did ${c.doneText}.", style = MaterialTheme.typography.bodySmall)
                                     Text(c.verdict, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                                 }
+                            }
+                            Button(onClick = { vm.openReview(done.id) }, Modifier.fillMaxWidth()) {
+                                Text(if (state.notesFor(done.id)?.review != null) "Open the critical review" else "Critical review, with your reasons")
                             }
                         }
                     }
