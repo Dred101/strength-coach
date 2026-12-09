@@ -43,7 +43,7 @@ private val tabs = listOf(
 @Composable
 fun App(vm: AppViewModel) {
     val state by vm.state.collectAsState()
-    val inFlow = state.screen in setOf(Screen.CHECK_IN, Screen.PLAN)
+    val inFlow = state.screen in setOf(Screen.CHECK_IN, Screen.PLAN, Screen.REVIEW)
 
     BackHandler(enabled = state.screen != Screen.HOME) { vm.go(Screen.HOME) }
 
@@ -67,6 +67,7 @@ fun App(vm: AppViewModel) {
                         Screen.HOME -> HomeScreen(state, vm)
                         Screen.CHECK_IN -> CheckInScreen(state, vm)
                         Screen.PLAN -> PlanScreen(state, vm)
+                        Screen.REVIEW -> ReviewScreen(state, vm)
                         Screen.PROGRAMME -> ProgrammeScreen(state, vm)
                         Screen.COACH -> CoachScreen(state, vm)
                         Screen.HISTORY -> HistoryScreen(state, vm)

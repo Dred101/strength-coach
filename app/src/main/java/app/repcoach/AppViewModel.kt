@@ -21,6 +21,8 @@ import app.repcoach.core.SavedPlan
 import app.repcoach.core.Why
 import app.repcoach.core.WhyTopic
 import app.repcoach.core.Workout
+import app.repcoach.core.WorkoutNotes
+import app.repcoach.core.WorkoutReview
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,7 +32,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
 
-enum class Screen { HOME, CHECK_IN, PLAN, PROGRAMME, COACH, HISTORY, PROGRESS, RECORDS, SETTINGS }
+enum class Screen { HOME, CHECK_IN, PLAN, REVIEW, PROGRAMME, COACH, HISTORY, PROGRESS, RECORDS, SETTINGS }
 
 /** Which conversation a question belongs to: the general coach chat, or one recommended workout's. */
 const val COACH_CHAT = "coach"
@@ -56,8 +58,16 @@ data class UiState(
     val message: String? = null,
     val hevyStatus: String? = null,
     val programme: Programme? = null,
+    /** Reasons and reviews, one per logged workout that has either. */
+    val workoutNotes: List<WorkoutNotes> = emptyList(),
+    /** The logged workout open on the review screen. */
+    val reviewWorkoutId: String? = null,
+    /** The workout whose review is being written. */
+    val reviewing: String? = null,
 ) {
     val openPlan: SavedPlan? get() = plans.firstOrNull { it.id == openPlanId }
+    val reviewWorkout: Workout? get() = workouts.firstOrNull { it.id == reviewWorkoutId }
+    fun notesFor(workoutId: String): WorkoutNotes? = workoutNotes.firstOrNull { it.workoutId == workoutId }
 }
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -68,11 +78,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch {
             val (workouts, plans, chat) = withContext(Dispatchers.IO) { Triple(store.loadWorkouts(), store.loadPlans(), store.loadCoachChat()) }
+            val notes = withContext(Dispatchers.IO) { store.loadWorkoutNotes() }
             _state.update {
                 it.copy(
                     workouts = workouts,
                     plans = plans,
                     coachChat = chat,
+                    workoutNotes = notes,
                     settings = store.loadSettings(),
                     autoBackup = store.autoBackupUri != null,
                     programme = store.programme,
@@ -223,6 +235,54 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun formatTime(t: Instant): String =
         java.time.format.DateTimeFormatter.ofPattern("EEE HH:mm", java.util.Locale.UK).format(t.atZone(java.time.ZoneId.systemDefault()))
 
+    // ---- Reviewing a logged workout ----
+
+    /** Opens the critical review for a logged workout; the most recent one when [workoutId] is null. */
+    fun openReview(workoutId: String? = null) {
+        val id = workoutId ?: _state.value.workouts.lastOrNull()?.id ?: return
+        _state.update { it.copy(reviewWorkoutId = id, screen = Screen.REVIEW, message = null, chatError = null) }
+    }
+
+    /** Keeps the lifter's reasons for a workout, before or after a review. */
+    fun saveReasons(workoutId: String, overall: String, perExercise: Map<String, String>) {
+        val current = _state.value.notesFor(workoutId) ?: WorkoutNotes(workoutId)
+        val updated = current.copy(overall = overall.trim(), perExercise = perExercise.mapValues { it.value.trim() }.filterValues { it.isNotBlank() })
+        if (updated != current) saveWorkoutNotes(updated)
+    }
+
+    /** Writes (or rewrites) the critical review, weighing whatever reasons are saved. */
+    fun runReview(workoutId: String) {
+        val s = _state.value
+        if (s.reviewing != null) return
+        val workout = s.workouts.firstOrNull { it.id == workoutId } ?: return
+        val notes = s.notesFor(workoutId) ?: WorkoutNotes(workoutId)
+        _state.update { it.copy(reviewing = workoutId, message = null) }
+        viewModelScope.launch {
+            val (critique, note) = withContext(Dispatchers.IO) {
+                val benchmark = WorkoutReview.benchmark(workout, s.workouts, s.plans, s.programme)
+                val checks = WorkoutReview.checks(workout, s.workouts, benchmark, s.programme)
+                if (s.settings.apiKey.isBlank()) {
+                    WorkoutReview.rulesCritique(checks, notes, benchmark) to "No Claude API key, so this review comes from the built-in rules only."
+                } else runCatching {
+                    val brief = WorkoutReview.briefing(workout, s.workouts, benchmark, checks, notes, s.programme, s.settings.notes)
+                    coach(s).critique(brief, notes.reasonsKey) to null
+                }.getOrElse { e ->
+                    WorkoutReview.rulesCritique(checks, notes, benchmark) to "Couldn't reach Claude (${e.message ?: e.javaClass.simpleName}), so this review comes from the built-in rules."
+                }
+            }
+            val latest = _state.value.notesFor(workoutId) ?: notes
+            // If the reasons changed while Claude was writing, keep the new ones; the review shows as out of date.
+            saveWorkoutNotes(latest.copy(review = critique))
+            _state.update { it.copy(reviewing = null, message = note) }
+        }
+    }
+
+    private fun saveWorkoutNotes(notes: WorkoutNotes) {
+        val all = _state.value.workoutNotes.filterNot { it.workoutId == notes.workoutId } + notes
+        _state.update { it.copy(workoutNotes = all) }
+        persist { store.saveWorkoutNotes(all) }
+    }
+
     // ---- Talking to the coach ----
 
     fun showWhy(topic: WhyTopic?) = _state.update { it.copy(why = topic) }
@@ -251,7 +311,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val answer = withContext(Dispatchers.IO) {
                 runCatching {
-                    val briefing = CoachContext.overview(Progression(s.workouts), s.programme, s.settings.notes)
+                    val lastReview = s.workouts.asReversed().firstNotNullOfOrNull { w -> s.notesFor(w.id)?.review?.let { w to it } }
+                    val briefing = CoachContext.overview(Progression(s.workouts), s.programme, s.settings.notes) +
+                        (lastReview?.let { (w, c) -> "\n" + WorkoutReview.asText(w, c) } ?: "")
                     coach(s).ask(briefing, recentTurns(turns))
                 }
             }
@@ -369,6 +431,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(coachChat = restored.coachChat) }
                 persist { store.saveCoachChat(restored.coachChat) }
             }
+            val knownNotes = _state.value.workoutNotes.map { it.workoutId }.toSet()
+            val notes = restored.workoutNotes.filter { it.workoutId !in knownNotes }
+            if (notes.isNotEmpty()) {
+                val all = _state.value.workoutNotes + notes
+                _state.update { it.copy(workoutNotes = all) }
+                persist { store.saveWorkoutNotes(all) }
+            }
             _state.update { it.copy(message = "Restored ${added.size} workouts and ${plans.size} recommended workouts from the backup.") }
         }.onFailure { e ->
             _state.update { it.copy(message = "Couldn't read that backup: ${e.message}") }
@@ -414,7 +483,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(autoBackup = false, message = "Automatic backup is off.") }
     }
 
-    private fun backup() = _state.value.let { Backup(it.workouts, it.plans, it.coachChat) }
+    private fun backup() = _state.value.let { Backup(it.workouts, it.plans, it.coachChat, it.workoutNotes) }
 
     private fun writeAutoBackup(): Boolean {
         val uri = store.autoBackupUri ?: return true
